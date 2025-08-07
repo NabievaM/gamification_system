@@ -1,0 +1,57 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               Int               @id @default(autoincrement())
+  username         String            @unique
+  email            String            @unique
+  levelProgress    LevelProgress?
+  quests           UserQuest[]
+  achievements     UserAchievement[]
+}
+
+model LevelProgress {
+  id           Int   @id @default(autoincrement())
+  userId       Int   @unique
+  currentXP    Int
+  currentLevel Int
+  user         User  @relation(fields: [userId], references: [id])
+}
+
+model Quest {
+  id          Int         @id @default(autoincrement())
+  title       String
+  description String
+  rewardXP    Int
+  userQuests  UserQuest[]
+}
+
+model UserQuest {
+  id        Int     @id @default(autoincrement())
+  userId    Int
+  questId   Int
+  status    String  // e.g., "completed", "in_progress"
+  user      User    @relation(fields: [userId], references: [id])
+  quest     Quest   @relation(fields: [questId], references: [id])
+}
+
+model Achievement {
+  id              Int                 @id @default(autoincrement())
+  title           String
+  description     String
+  userAchievements UserAchievement[]
+}
+
+model UserAchievement {
+  id             Int     @id @default(autoincrement())
+  userId         Int
+  achievementId  Int
+  user           User    @relation(fields: [userId], references: [id])
+  achievement    Achievement @relation(fields: [achievementId], references: [id])
+}
