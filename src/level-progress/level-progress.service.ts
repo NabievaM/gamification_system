@@ -12,7 +12,7 @@ export class LevelProgressService {
     });
 
     if (!progress) {
-      throw new NotFoundException('Level progress not found');
+      throw new NotFoundException('Прогресс уровня не найден');
     }
 
     return progress;
@@ -21,41 +21,49 @@ export class LevelProgressService {
   async addExperience(dto: AddExperienceDto) {
     const { userId, amount } = dto;
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('Пользователь не найден');
-    }
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        throw new NotFoundException('Пользователь не найден');
+      }
 
-    let progress = await this.prisma.levelProgress.findUnique({
-      where: { userId },
-    });
+      const [progressRow]: any[] = await tx.$queryRaw`
+        SELECT "userId", "currentXP", "currentLevel"
+        FROM "LevelProgress"
+        WHERE "userId" = ${userId}
+        FOR UPDATE
+      `;
 
-    if (!progress) {
-      progress = await this.prisma.levelProgress.create({
+      let progress = progressRow;
+
+      if (!progress) {
+        try {
+          progress = await tx.levelProgress.create({
+            data: { userId, currentXP: 0, currentLevel: 1 },
+          });
+        } catch (e: any) {
+          progress = await tx.levelProgress.findUnique({
+            where: { userId },
+          });
+        }
+      }
+
+      let newXP = progress.currentXP + amount;
+      let newLevel = progress.currentLevel;
+
+      while (newLevel < 100 && newXP >= this.requiredXPForLevel(newLevel + 1)) {
+        newXP -= this.requiredXPForLevel(newLevel + 1);
+        newLevel++;
+      }
+
+      return tx.levelProgress.update({
+        where: { userId },
         data: {
-          userId,
-          currentXP: 0,
-          currentLevel: 1,
+          currentXP: newXP,
+          currentLevel: newLevel,
         },
       });
-    }
-
-    let newXP = progress.currentXP + amount;
-    let newLevel = progress.currentLevel;
-
-    while (newLevel < 100 && newXP >= this.requiredXPForLevel(newLevel + 1)) {
-      newLevel++;
-    }
-
-    await this.prisma.levelProgress.update({
-      where: { userId },
-      data: {
-        currentXP: newXP,
-        currentLevel: newLevel,
-      },
     });
-
-    return { userId, newXP, newLevel };
   }
 
   private requiredXPForLevel(level: number): number {
